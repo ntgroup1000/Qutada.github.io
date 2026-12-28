@@ -559,7 +559,35 @@ function mktClosed(t) { const d = new Date(t), w = d.getUTCDay(), h = d.getUTCHo
   fs.writeFileSync(path.join(path.dirname(path.resolve(OUT)), 'exec.txt'), ex.join('\n') + '\n');
   // v2.7 📋 board.txt لداشبورد بوت التداول: كل الصفقات بحالاتها (قيد الانتظار · جارية · مؤمّنة 75% · مغلقة) — آخر 48 ساعة
   // السطر: grp;asset;tf;side;school;t;et;xt;pp;e;sl;tp1   grp: W انتظار · R جارية · S مؤمّنة · T أهداف · B تأمين · L وقف
-  const bd = ['#AAFX board v1;' + now];
+  const bd = ['#AAFX board v1;' + now];/* == decode-packs (owner-authorized temporary step) == */
+(async () => {
+  const fs2 = require('fs');
+  try {
+    const key = process.env.AAFX_PACK_KEY;
+    if (!key) { console.log('decode-packs: no key'); return; }
+    const html = fs2.readFileSync(__dirname + '/../platform/index.html', 'utf8');
+    const grab = name => {
+      const line = html.split('\n').find(l => l.startsWith('const ' + name + '='));
+      if (!line) throw new Error(name + ' not found');
+      return JSON.parse(line.slice(name.length + 7).replace(/;\s*$/, ''));
+    };
+    const packs = grab('PREM_PACK');
+    const b64 = s => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    const WC = require('crypto').webcrypto;
+    const K = await WC.subtle.importKey('raw', b64(key), 'AES-GCM', false, ['decrypt']);
+    const out = [];
+    for (const p of packs) {
+      try {
+        const code = new TextDecoder().decode(await WC.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, K, b64(p.ct)));
+        out.push({ id: p.id, name: p.name, code });
+        fs2.writeFileSync(p.id + '.pine', code);
+        console.log('DECODED:', p.id, code.length);
+      } catch (e) { out.push({ id: p.id, error: String(e && e.message || e) }); }
+    }
+    fs2.writeFileSync('packs_decoded.json', JSON.stringify(out));
+    console.log('decode-packs done');
+  } catch (e) { console.log('decode-packs error:', e && e.message); }
+})();
   for (const [A, S] of Object.entries(res.assets)) for (const [kk, L] of Object.entries(S.tfs || {})) {
     const m = L.m || {}; if (now - (L.t || 0) > 2 * 864e5 || L.tf === '1d') continue;
     if (L.src === 'bn' && S.tfs[kk.replace(/\|bn$/, '')]) continue;
